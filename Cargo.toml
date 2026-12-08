@@ -8,3 +8,7 @@ description = "SigmaOS home-provisioning component - user_management"
 [lib]
 name = "home_provisioning"
 path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

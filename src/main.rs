@@ -1,165 +1,106 @@
 #![forbid(unsafe_code)]
-//! SigmaOS-home-provisioning — CLI over the persistent provisioning store.
-//!
-//! Commands:
-//!   provisioning add <id> <name> [kind] [detail]
-//!   provisioning list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
-//!
-//! Store location: `--store PATH`, `$SIGMAOS_HOME_PROVISIONING_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/home-provisioning.db`.
+//! sigmaos-home-provisioning CLI — first-boot provisioning plans.
 
+use home_provisioning::{PlanError, ProvisioningPlan, UserSpec};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use home_provisioning::{Event, HomeProvisioning, Provisioning};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-home-provisioning: {msg}");
-    ExitCode::FAILURE
-}
 
 fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-home-provisioning [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 provisioning add <id> <name> [kind] [detail]\n\
-         \x20 provisioning list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
+    eprintln!("usage:");
+    eprintln!("  sigmaos-home-provisioning validate <plan.json>");
+    eprintln!("  sigmaos-home-provisioning show <plan.json>");
+    eprintln!("  sigmaos-home-provisioning apply <plan.json> --root <dir> [--dry-run]");
+    eprintln!("  sigmaos-home-provisioning status <root>");
+    eprintln!("  sigmaos-home-provisioning init > plan.json   # template");
     std::process::exit(2);
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_HOME_PROVISIONING_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/home-provisioning.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/home-provisioning.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("home-provisioning.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+fn load(path: &str) -> Result<ProvisioningPlan, String> {
+    let s = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
+    ProvisioningPlan::from_json(&s).map_err(|e| format!("parse {path}: {e}"))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.is_empty() {
         usage();
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match HomeProvisioning::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "provisioning" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_provisioning(Provisioning {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for it in store.provisionings() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("provisionings: {}", store.provisioning_count());
-            println!("events: {}", store.event_count());
+    let r: Result<(), String> = (|| match args[0].as_str() {
+        "init" => {
+            let p = ProvisioningPlan {
+                primary_user: Some(UserSpec {
+                    name: "user".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            println!("{}", p.to_json().map_err(|e| e.to_string())?);
+            Ok(())
         }
-        _ => usage(),
-    }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
+        "validate" => {
+            let plan = load(args.get(1).map(String::as_str).unwrap_or(""))?;
+            plan.validate(std::path::Path::new("/usr/share/zoneinfo"))
+                .map_err(|e: PlanError| e.to_string())?;
+            println!("plan OK: {} user(s)", plan.all_users().len());
+            Ok(())
+        }
+        "show" => {
+            let plan = load(args.get(1).map(String::as_str).unwrap_or(""))?;
+            for (path, desc) in plan.render_actions() {
+                println!("{:<55} {}", path.display(), desc);
+            }
+            Ok(())
+        }
+        "apply" => {
+            let plan = load(args.get(1).map(String::as_str).unwrap_or(""))?;
+            let mut root: Option<PathBuf> = None;
+            let mut dry = false;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--root" => {
+                        i += 1;
+                        root = Some(PathBuf::from(args.get(i).ok_or("--root needs a dir")?));
+                    }
+                    "--dry-run" => dry = true,
+                    other => return Err(format!("unknown arg: {other}")),
+                }
+                i += 1;
+            }
+            let root = root.ok_or("apply requires --root <dir>")?;
+            if dry {
+                for (path, desc) in plan.render_actions() {
+                    println!("would write {:<50} {}", root.join(path).display(), desc);
+                }
+                return Ok(());
+            }
+            if ProvisioningPlan::is_applied(&root) {
+                return Err("target already provisioned (oem-applied present)".into());
+            }
+            let written = plan.apply(&root).map_err(|e| e.to_string())?;
+            println!(
+                "applied {} artifact(s) under {}",
+                written.len(),
+                root.display()
+            );
+            Ok(())
+        }
+        "status" => {
+            let root = PathBuf::from(args.get(1).map(String::as_str).unwrap_or("/"));
+            println!(
+                "oem-pending: {}\noem-applied: {}",
+                root.join("var/lib/sigmaos/oem-pending").exists(),
+                ProvisioningPlan::is_applied(&root)
+            );
+            Ok(())
+        }
+        other => Err(format!("unknown command: {other}")),
+    })();
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
         }
     }
-    ExitCode::SUCCESS
 }
