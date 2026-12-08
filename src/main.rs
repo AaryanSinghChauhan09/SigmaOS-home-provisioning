@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-home-provisioning — CLI over the persistent provisioning store.
 //!
 //! Commands:
