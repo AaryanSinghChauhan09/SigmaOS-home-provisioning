@@ -393,21 +393,25 @@ mod tests {
 
     #[test]
     fn arrange_valid_plan_act_validate_assert_ok() {
-        let mut plan = ProvisioningPlan::default();
-        plan.hostname = "desk-01".into();
-        plan.primary_user = Some(UserSpec {
-            name: "aaryan".into(),
-            shell: "/bin/bash".into(),
+        let plan = ProvisioningPlan {
+            hostname: "desk-01".into(),
+            primary_user: Some(UserSpec {
+                name: "aaryan".into(),
+                shell: "/bin/bash".into(),
+                ..Default::default()
+            }),
+            autologin_user: Some("aaryan".into()),
             ..Default::default()
-        });
-        plan.autologin_user = Some("aaryan".into());
+        };
         assert!(plan.validate(&zoneinfo()).is_ok());
     }
 
     #[test]
     fn arrange_bad_hostname_act_validate_assert_err() {
-        let mut plan = ProvisioningPlan::default();
-        plan.hostname = "-bad_host!".into();
+        let plan = ProvisioningPlan {
+            hostname: "-bad_host!".into(),
+            ..Default::default()
+        };
         match plan.validate(&zoneinfo()) {
             Err(PlanError::InvalidHostname(_)) => {}
             other => panic!("expected InvalidHostname, got {other:?}"),
@@ -416,13 +420,15 @@ mod tests {
 
     #[test]
     fn arrange_duplicate_users_act_validate_assert_err() {
-        let mut plan = ProvisioningPlan::default();
         let u = UserSpec {
             name: "sam".into(),
             ..Default::default()
         };
-        plan.primary_user = Some(u.clone());
-        plan.users.push(u);
+        let plan = ProvisioningPlan {
+            primary_user: Some(u.clone()),
+            users: vec![u],
+            ..Default::default()
+        };
         match plan.validate(&zoneinfo()) {
             Err(PlanError::DuplicateUser(n)) => assert_eq!(n, "sam"),
             other => panic!("expected DuplicateUser, got {other:?}"),
@@ -433,14 +439,16 @@ mod tests {
     fn arrange_apply_act_assert_files_and_seal() {
         let dir = std::env::temp_dir().join(format!("hp-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let mut plan = ProvisioningPlan::default();
-        plan.hostname = "testbed".into();
-        plan.primary_user = Some(UserSpec {
-            name: "rootuser".into(),
-            uid: Some(1000),
-            ssh_keys: vec!["ssh-ed25519 AAAA".into()],
+        let plan = ProvisioningPlan {
+            hostname: "testbed".into(),
+            primary_user: Some(UserSpec {
+                name: "rootuser".into(),
+                uid: Some(1000),
+                ssh_keys: vec!["ssh-ed25519 AAAA".into()],
+                ..Default::default()
+            }),
             ..Default::default()
-        });
+        };
         plan.apply(&dir).unwrap();
         assert!(dir.join("etc/hostname").is_file());
         assert_eq!(
@@ -458,8 +466,10 @@ mod tests {
 
     #[test]
     fn arrange_autologin_unknown_act_validate_assert_err() {
-        let mut plan = ProvisioningPlan::default();
-        plan.autologin_user = Some("ghost".into());
+        let plan = ProvisioningPlan {
+            autologin_user: Some("ghost".into()),
+            ..Default::default()
+        };
         match plan.validate(&zoneinfo()) {
             Err(PlanError::AutologinUnknownUser(u)) => assert_eq!(u, "ghost"),
             other => panic!("expected AutologinUnknownUser, got {other:?}"),
