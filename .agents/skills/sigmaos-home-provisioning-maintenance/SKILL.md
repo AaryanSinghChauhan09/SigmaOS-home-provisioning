@@ -1,6 +1,6 @@
 ---
 name: sigmaos-home-provisioning-maintenance
-description: Maintain SigmaOS-home-provisioning (system): home provisioning
+description: "Maintain SigmaOS-home-provisioning (system): home provisioning"
 ---
 
 # SigmaOS-home-provisioning Maintenance & Parity Skill
