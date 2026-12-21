@@ -7,7 +7,7 @@ description = "home provisioning"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-home-provisioning"]
 depends_on = []
 
 [maturity]
