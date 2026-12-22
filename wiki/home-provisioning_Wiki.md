@@ -4,7 +4,7 @@ home provisioning
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-home-provisioning`
 - **Maturity:** Implemented
 - **Language:** rust
 
